@@ -400,7 +400,18 @@ local function bossAttackOnce(model,hitbox,fastPunch)
     end
 end
 
-local claimedBossChests=setmetatable({},{__mode="k"})
+local chestClaimCooldowns=setmetatable({},{__mode="k"})
+local CHEST_CLAIM_COOLDOWN=3
+local function isChestOnCooldown(chest)
+    local t=chestClaimCooldowns[chest]
+    if not t then return false end
+    if tick()-t<CHEST_CLAIM_COOLDOWN then return true end
+    chestClaimCooldowns[chest]=nil
+    return false
+end
+local function markChestClaimed(chest)
+    chestClaimCooldowns[chest]=tick()
+end
 
 local function findAllChests()
     local chests={}
@@ -424,8 +435,8 @@ local function findAllChests()
     return chests
 end
 
-local function findBossChest()for _,c in ipairs(CollectionService:GetTagged("BossEventChest"))do if c:IsDescendantOf(Workspace)and not claimedBossChests[c]then local prompt=c:FindFirstChild("bossChestPrompt",true)local part=(prompt and prompt.Parent)or(c:IsA("BasePart")and c)or(c:IsA("Model")and(c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart",true)))if part and part:IsA("BasePart")then return c,prompt,part end end end for _,d in ipairs(Workspace:GetDescendants())do if d:IsA("ProximityPrompt")and d.Name=="bossChestPrompt"then local p=d.Parent if p and p:IsA("Attachment")then p=p.Parent end if p and p:IsA("BasePart")and not claimedBossChests[p]then return p,d,p end end end return nil end
-local function claimBossChest(chest,prompt,part)claimedBossChests[chest]=true task.wait(0.3)local char=getChar()local root=char and char:FindFirstChild("HumanoidRootPart")if root and part.Parent then pcall(function()root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero;root.Anchored=true;root.CFrame=CFrame.lookAt(part.Position+Vector3.new(0,3,4),part.Position);task.wait(0.15);root.Anchored=false;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero end)end task.wait(0.2)local attempts=0 while State.AutoFarmBoss and chest.Parent and attempts<6 do attempts=attempts+1 local fired=false if prompt and prompt.Parent and type(fireproximityprompt)=="function"then fired=pcall(fireproximityprompt,prompt)end if not fired then pcall(function()VirtualInputManager:SendKeyEvent(true,Enum.KeyCode.E,false,game);task.wait(0.1);VirtualInputManager:SendKeyEvent(false,Enum.KeyCode.E,false,game)end)end task.wait(jitter(0.5,0.1))end end
+local function findBossChest()for _,c in ipairs(CollectionService:GetTagged("BossEventChest"))do if c:IsDescendantOf(Workspace)and not isChestOnCooldown(c)then local prompt=c:FindFirstChild("bossChestPrompt",true)local part=(prompt and prompt.Parent)or(c:IsA("BasePart")and c)or(c:IsA("Model")and(c.PrimaryPart or c:FindFirstChildWhichIsA("BasePart",true)))if part and part:IsA("BasePart")then return c,prompt,part end end end for _,d in ipairs(Workspace:GetDescendants())do if d:IsA("ProximityPrompt")and d.Name=="bossChestPrompt"then local p=d.Parent if p and p:IsA("Attachment")then p=p.Parent end if p and p:IsA("BasePart")and not isChestOnCooldown(p)then return p,d,p end end end return nil end
+local function claimBossChest(chest,prompt,part)markChestClaimed(chest)task.wait(0.3)local char=getChar()local root=char and char:FindFirstChild("HumanoidRootPart")if root and part.Parent then pcall(function()root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero;root.Anchored=true;root.CFrame=CFrame.lookAt(part.Position+Vector3.new(0,3,4),part.Position);task.wait(0.15);root.Anchored=false;root.AssemblyLinearVelocity=Vector3.zero;root.AssemblyAngularVelocity=Vector3.zero end)end task.wait(0.2)local attempts=0 while State.AutoFarmBoss and chest.Parent and attempts<6 do attempts=attempts+1 local fired=false if prompt and prompt.Parent and type(fireproximityprompt)=="function"then fired=pcall(fireproximityprompt,prompt)end if not fired then pcall(function()VirtualInputManager:SendKeyEvent(true,Enum.KeyCode.E,false,game);task.wait(0.1);VirtualInputManager:SendKeyEvent(false,Enum.KeyCode.E,false,game)end)end task.wait(jitter(0.5,0.1))end end
 local function startAutoFarmBoss()if State.AutoFarmBoss then return end State.AutoFarmBoss=true local lastChestCheck=0 task.spawn(function()while State.AutoFarmBoss do pcall(function()local chest,prompt,part if tick()-lastChestCheck>=1 then lastChestCheck=tick();chest,prompt,part=findBossChest()end if chest and part and chest:GetAttribute("BossChestEmerging")~=true then State.CurrentBoss="Claiming chest...";State.BossHealth="-"claimBossChest(chest,prompt,part);return end local hrp=getHRP()local target,bestDist=nil,math.huge for _,m in ipairs(getBossTargets())do local hp=readBossHealth(m)if hp==nil or hp>0 then local part2=m:FindFirstChild("BossDamageHitbox",true)or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart",true)local d=(hrp and part2)and(hrp.Position-part2.Position).Magnitude or 0 if d<bestDist then target,bestDist=m,d end end end if not target then State.CurrentBoss="Waiting for boss...";State.BossHealth="-";return end local hitbox=target:FindFirstChild("BossDamageHitbox",true)if not(hitbox and hitbox:IsA("BasePart"))then hitbox=ensureBossHitbox(target)end if not hitbox then return end local hp,mx=readBossHealth(target)State.CurrentBoss=REGULAR_BOSS_FULL[target.Name]or target.Name State.BossHealth=hp and(fmtBossNum(hp).." / "..fmtBossNum(mx))or"No data"bossAttackOnce(target,hitbox,false)end)task.wait(jitter(0.01,0.003))end end)end
 local function stopAutoFarmBoss()State.AutoFarmBoss=false;State.CurrentBoss="None";State.BossHealth="N/A"if bossHeartbeatConn then bossHeartbeatConn:Disconnect();bossHeartbeatConn=nil end stopAutoPunch()local hrp=getHRP();if hrp then pcall(function()hrp.Anchored=false end)end local arena=BossCache.Arena if arena then for _,obj in ipairs(arena:GetChildren())do if obj:IsA("Model")then local hb=obj:FindFirstChild("Hitbox");if hb then hb:Destroy()end end end end end
 
@@ -503,7 +514,7 @@ local function findChristmasChest()
     for _, container in ipairs(containers) do
         if container then
             for _, v in ipairs(container:GetDescendants()) do
-                if (v:IsA("Model") or v:IsA("BasePart")) and not claimedBossChests[v] then
+                if (v:IsA("Model") or v:IsA("BasePart")) and not isChestOnCooldown(v) then
                     local lower = string.lower(v.Name)
                     if string.find(lower, "chest") or string.find(lower, "crate") or string.find(lower, "vault") or string.find(lower, "strongbox") then
                         local prompt = v:FindFirstChildWhichIsA("ProximityPrompt", true)
@@ -553,7 +564,7 @@ local function findChestForBoss(bossName, bossPos)
     for _, container in ipairs(containers) do
         if container then
             for _, v in ipairs(container:GetDescendants()) do
-                if (v:IsA("Model") or v:IsA("BasePart")) and not claimedBossChests[v] then
+                if (v:IsA("Model") or v:IsA("BasePart")) and not isChestOnCooldown(v) then
                     local lower = string.lower(v.Name)
                     local isChest = string.find(lower, "chest") or string.find(lower, "crate") or string.find(lower, "vault") or string.find(lower, "strongbox")
                     if isChest then
@@ -613,7 +624,7 @@ local function startChristmasLogic()
                         pendingChestPos = nil
                         pendingChestDeadline = nil
                     elseif not pendingChestDeadline then
-                        pendingChestDeadline = tick() + 5
+                        pendingChestDeadline = tick() + 15
                     end
                     if pendingChestBoss then
                         if tick() >= christmasChestClaimCooldown then
@@ -636,7 +647,7 @@ local function startChristmasLogic()
                                     pcall(fireproximityprompt, prompt)
                                 end
                                 clickChestUI()
-                                claimedBossChests[chest] = true
+                                markChestClaimed(chest)
                                 pendingChestBoss = nil
                                 pendingChestPos = nil
                                 pendingChestDeadline = nil
@@ -726,7 +737,7 @@ local function startChristmasLogic()
                             pcall(fireproximityprompt, prompt)
                         end
                         clickChestUI()
-                        claimedBossChests[chest] = true
+                        markChestClaimed(chest)
                         task.wait(1.5)
                     end
                 end
